@@ -1,0 +1,373 @@
+# Facial Emotion Recognition System — Complete Running Guide
+
+This file contains every command and setting you will ever need.
+Two sections: FRESH START (from zero) and ALREADY TRAINED (just run the webcam).
+
+---
+
+# EVERY NEW TERMINAL — ALWAYS RUN THESE FIRST
+
+  source ~/.bashrc
+  conda activate emotion
+  cd ~/Desktop/Fer
+
+If you skip these, nothing will work.  Do them every time you open a terminal.
+
+---
+
+# SECTION A — FRESH START (complete setup from zero)
+
+Use this section if you are setting up on a new machine or after a clean OS install.
+
+---
+
+## A1. INSTALL MINICONDA
+
+  cd ~/Downloads
+  curl -O https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh
+  bash Miniconda3-latest-Linux-x86_64.sh -b -p ~/miniconda3
+  ~/miniconda3/bin/conda init
+
+  Close terminal completely.  Open a fresh terminal, then:
+
+  conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main
+  conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
+
+---
+
+## A2. CREATE PYTHON ENVIRONMENT
+
+  conda create -n emotion python=3.11 -y
+  conda activate emotion
+
+  Check it worked — terminal should show (emotion) at the start of every line.
+
+---
+
+## A3. FIX GPU PATH
+
+  echo 'export PATH="/run/host/usr/bin:$PATH"' >> ~/.bashrc
+  source ~/.bashrc
+  nvidia-smi
+
+  You should see your GPU name and CUDA version.
+
+---
+
+## A4. INSTALL ALL PACKAGES
+
+  pip install torch torchvision
+  pip install facenet-pytorch opencv-python scikit-learn matplotlib seaborn tqdm
+  pip install "numpy>=1.26,<2.0"
+  pip install Pillow
+
+---
+
+## A5. VERIFY GPU WORKS WITH PYTORCH
+
+  python -c "import torch; print('CUDA:', torch.cuda.is_available()); print('GPU:', torch.cuda.get_device_name(0))"
+
+  Must print:  CUDA: True  and your GPU name.
+  If it prints CUDA: False — stop and re-do A4 with:
+    pip uninstall torch torchvision -y
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+
+---
+
+## A6. CREATE PROJECT FOLDER
+
+  mkdir -p ~/Desktop/Fer/checkpoints ~/Desktop/Fer/outputs ~/Desktop/Fer/screenshots
+  cd ~/Desktop/Fer
+
+---
+
+## A7. PLACE YOUR FILES
+
+  Copy all .py files into ~/Desktop/Fer/
+  Required files:
+    data_loader.py
+    model.py
+    train.py
+    evaluate.py
+    gradcam.py
+    build_cache.py
+    predict.py
+
+---
+
+## A8. DOWNLOAD AND EXTRACT DATASET
+
+  Download FER2013 from:  https://www.kaggle.com/datasets/msambare/fer2013
+  (Free Kaggle account required)
+
+  Extract it:
+    unzip ~/Downloads/archive.zip -d ~/Desktop/Fer/archive
+
+  Verify it worked:
+    ls ~/Desktop/Fer/archive/train/
+
+  Must show:  angry  disgust  fear  happy  neutral  sad  surprise
+  If you see something else, re-extract or move the folders manually.
+
+---
+
+## A9. EDIT CONFIGS BEFORE TRAINING
+
+  Open train.py and set these exact values:
+
+    CONFIG = dict(
+        data_root       = "archive",
+        model           = "efficientnet_b0",
+        pretrained      = True,
+        epochs          = 50,
+        batch_size      = 16,
+        lr              = 1e-4,
+        weight_decay    = 1e-4,
+        patience        = 6,
+        lr_patience     = 3,
+        lr_factor       = 0.5,
+        img_size        = 224,
+        num_workers     = 4,
+        checkpoint_dir  = "checkpoints",
+        warmup_epochs   = 2,
+    )
+
+  Open data_loader.py and set:
+
+    DATA_ROOT   = "archive"
+    BATCH_SIZE  = 16
+    IMG_SIZE    = 224
+    NUM_WORKERS = 4
+
+  Open predict.py and set these for best FPS:
+
+    CONFIG = dict(
+        weights           = "checkpoints/best.pt",
+        use_webcam        = True,
+        image_path        = "test.jpg",
+        camera_index      = 0,
+        cam_width         = 640,
+        cam_height        = 480,
+        face_conf_thresh  = 0.85,
+        min_face_size     = 60,
+        detect_every      = 5,
+        track_max_dist    = 100,
+        track_max_missing = 15,
+        infer_every       = 3,
+        smooth_window     = 6,
+        gradcam_on        = False,
+        gradcam_every     = 8,
+        rec_update_frames = 300,
+        rec_dominant_win  = 15,
+        show_ids          = True,
+        show_conf         = True,
+        fps_alpha         = 0.10,
+        screenshot_dir    = "screenshots",
+    )
+
+---
+
+## A10. RUN BUILD CACHE (run once only — ~10 minutes)
+
+  cd ~/Desktop/Fer
+  python build_cache.py
+
+  Wait for:  ✓ Cache built → cache/faces
+  This pre-detects and saves face crops for faster training.
+  You never need to run this again unless you delete the cache/ folder.
+
+---
+
+## A11. RUN TRAINING (~82 minutes)
+
+  python train.py
+
+  You will see output like:
+    Epoch 001/50  train_loss=1.83  train_acc=0.287  val_loss=1.68  val_acc=0.349  (42s)
+    ✓ saved best.pt  (val_loss=1.68  val_acc=0.349)
+    ...
+
+  Monitor GPU in a second terminal:
+    source ~/.bashrc && conda activate emotion
+    watch -n 1 nvidia-smi
+  GPU Util should show 50–90% and Memory-Usage above 1000 MiB.
+
+  Training will stop early at epoch 44 (early stopping).
+  Best model saved to checkpoints/best.pt automatically.
+
+---
+
+## A12. RUN EVALUATION
+
+  python evaluate.py
+
+  Output:
+    - Full classification report (precision, recall, F1 per class)
+    - Overall accuracy
+    - Confusion matrix saved to outputs/confusion_matrix.png
+
+---
+
+## A13. RUN LIVE WEBCAM
+
+  python predict.py
+
+  A window opens showing your webcam with emotion labels.
+  Keyboard controls while running:
+    q — quit
+    s — save screenshot
+    g — toggle Grad-CAM heatmap on/off
+    t — toggle tracking IDs
+    c — toggle confidence percentage
+
+---
+
+# SECTION B — ALREADY TRAINED (just run the webcam)
+
+Use this section every day after you have already completed training once.
+
+  source ~/.bashrc
+  conda activate emotion
+  cd ~/Desktop/Fer
+  python predict.py
+
+That is all.
+
+To run on a single photo instead of webcam:
+  1. Open predict.py
+  2. Change:  use_webcam = False
+  3. Change:  image_path = "your_photo.jpg"
+  4. Run:     python predict.py
+
+---
+
+# SECTION C — ALL CONFIGURABLE SETTINGS
+
+---
+
+## C1. TRAIN.PY SETTINGS
+
+  Setting          Default    What It Controls
+  -------          -------    ----------------
+  data_root        archive    Path to dataset folder (contains train/ and test/)
+  model            effb0      Architecture: "cnn" | "resnet18" | "efficientnet_b0"
+  pretrained       True       Use ImageNet weights (always True for best results)
+  epochs           50         Max training epochs (early stopping may stop sooner)
+  batch_size       16         Images per batch — lower if CUDA out of memory
+  lr               1e-4       Learning rate — do not change unless you know why
+  weight_decay     1e-4       L2 regularisation strength
+  patience         6          Early stopping: stop after N epochs no improvement
+  lr_patience      3          Reduce LR after N epochs no improvement
+  lr_factor        0.5        Multiply LR by this when reducing (0.5 = halve)
+  img_size         224        Input resolution — 224 gives best accuracy
+  num_workers      4          Disk loading workers — use 0 if errors on Windows
+  checkpoint_dir   checkpoints  Where to save best.pt
+  warmup_epochs    2          Epochs with backbone frozen before full fine-tuning
+
+  VRAM TROUBLE?  Lower batch_size:
+    4GB VRAM:  batch_size = 16  (recommended, tested)
+    4GB tight: batch_size = 8
+    2GB VRAM:  batch_size = 4,  img_size = 48
+
+---
+
+## C2. PREDICT.PY SETTINGS
+
+  Setting            Default   What It Controls
+  -------            -------   ----------------
+  weights            ...best.pt  Path to trained model checkpoint
+  use_webcam         True      True=webcam, False=single image
+  image_path         test.jpg  Image file path (only used when use_webcam=False)
+  camera_index       0         Webcam device number (0=default, try 1 if issues)
+  cam_width          640       Camera width in pixels
+  cam_height         480       Camera height in pixels
+  face_conf_thresh   0.85      MTCNN minimum confidence to accept a face detection
+  min_face_size      60        Minimum face size in pixels — increase to skip small faces
+  detect_every       5         Run MTCNN every N frames (higher=faster but less accurate)
+  track_max_dist     100       Max pixel distance to match same face across frames
+  track_max_missing  15        Frames before retiring a lost face ID
+  infer_every        3         Run emotion model every N frames per face
+  smooth_window      6         Frames to average for temporal smoothing (higher=smoother)
+  gradcam_on         False     Show Grad-CAM heatmap by default
+  gradcam_every      8         Recompute Grad-CAM every N frames
+  rec_update_frames  300       Change recommendation every N frames (~10 seconds)
+  rec_dominant_win   15        Frames window for dominant emotion vote
+  show_ids           True      Show tracking ID numbers on faces
+  show_conf          True      Show confidence percentages
+  fps_alpha          0.10      FPS display smoothing (leave as-is)
+  screenshot_dir     screenshots  Folder to save screenshots
+
+  FOR MAXIMUM FPS:
+    gradcam_on     = False    (biggest gain — ~2× FPS)
+    detect_every   = 5        (MTCNN is the heaviest operation)
+    cam_width      = 640
+    cam_height     = 480
+
+  FOR MAXIMUM QUALITY (if you have a fast GPU):
+    gradcam_on     = True
+    detect_every   = 3
+    cam_width      = 1280
+    cam_height     = 720
+    smooth_window  = 10
+
+---
+
+## C3. DATA_LOADER.PY SETTINGS
+
+  Setting       Default   What It Controls
+  -------       -------   ----------------
+  DATA_ROOT     archive   Path to dataset root folder
+  BATCH_SIZE    16        Images per batch (match train.py batch_size)
+  IMG_SIZE      224       Input image size (match train.py img_size)
+  NUM_WORKERS   4         Background data loading workers
+
+---
+
+## C4. BUILD_CACHE.PY SETTINGS
+
+  Setting       Default       What It Controls
+  -------       -------       ----------------
+  data_root     archive       Source dataset root
+  cache_dir     cache/faces   Where to save cropped face images
+  img_size      224           Output face crop size
+  margin        20            Extra pixels around detected face
+  min_face_sz   20            Minimum detectable face size
+
+---
+
+# SECTION D — ERROR FIXES
+
+  Error                              Fix
+  -----                              ---
+  conda: command not found           source ~/miniconda3/bin/activate
+  (base) instead of (emotion)        conda activate emotion
+  CUDA: False after install          pip uninstall torch torchvision -y
+                                     pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+  CUDA out of memory                 Set batch_size = 8 in train.py and data_loader.py
+  No images found under archive/     ls ~/Desktop/Fer/archive/train/ — re-extract if missing
+  No module named torch              conda activate emotion then retry
+  nvidia-smi: command not found      source ~/.bashrc
+  facenet-pytorch install fails      pip install facenet-pytorch --no-deps && pip install scipy
+  cv2 error in predict.py            pip uninstall opencv-python -y && pip install opencv-python-headless
+  Camera does not open               Try camera_index = 1 in predict.py CONFIG
+  Training very slow, GPU at 0%      Check CUDA: True with verification command above
+  UserWarning: verbose deprecated    Ignore — harmless warning from torch scheduler
+
+---
+
+# SECTION E — EXPECTED PERFORMANCE
+
+  Step               Expected Time (RTX 3050 4GB)
+  ----               ----------------------------
+  build_cache.py     5–15 minutes
+  First epoch        ~42 seconds (warmup, frozen backbone)
+  Epochs 3–44        ~111 seconds each (full fine-tuning)
+  Full training      ~82 minutes (early stopped at epoch 44)
+  evaluate.py        1–2 minutes
+  predict.py FPS     25–35 FPS (Grad-CAM off)
+  predict.py FPS     12–18 FPS (Grad-CAM on)
+
+  Final model accuracy:  68.26%  (above human-level on FER2013)
+
+---
+END OF RUNNING GUIDE
